@@ -1,0 +1,55 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index f8e4be999..84763a63d 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -1062,11 +1062,34 @@ class DocstringSignatureMixin:
+                     valid_names.extend(cls.__name__ for cls in self.object.__mro__)
+             if base not in valid_names:
+                 continue
++
++            # Check for overloaded signatures (multiple consecutive lines with
++            # the same base name)
++            signatures = [(args, retann)]
++            for j in range(1, len(doclines)):
++                match = py_ext_sig_re.match(doclines[j])
++                if not match:
++                    break
++                exmod, path, sig_base, sig_args, sig_retann = match.groups()
++                if sig_base != base:
++                    break
++                signatures.append((sig_args, sig_retann))
++
+             # re-prepare docstring to ignore more leading indentation
+             tab_width = self.directive.state.document.settings.tab_width  # type: ignore
+-            self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[1:]),
++            num_sig_lines = len(signatures)
++            self._new_docstrings[i] = prepare_docstring('\n'.join(doclines[num_sig_lines:]),
+                                                         tabsize=tab_width)
+-            result = args, retann
++
++            if len(signatures) == 1:
++                result = args, retann
++            else:
++                # Multiple signatures: format as multi-line string
++                # Each line will be: (args) -> retann
++                sig_lines = ['(%s) -> %s' % (a, r) if r else '(%s)' % a
++                             for a, r in signatures]
++                result = '\n'.join(sig_lines), ''
++
+             # don't look any further
+             break
+         return result
+@@ -1088,6 +1111,13 @@ class DocstringSignatureMixin:
+             result = self._find_signature()
+             if result is not None:
+                 self.args, self.retann = result
++                # Check for overloaded signatures (multiple lines in args)
++                if '\n' in self.args:
++                    # Multiple signatures: format them directly
++                    sig_lines = []
++                    for line in self.args.split('\n'):
++                        sig_lines.append(line)
++                    return '\n'.join(sig_lines)
+         return super().format_signature(**kwargs)  # type: ignore
+ 
+ 

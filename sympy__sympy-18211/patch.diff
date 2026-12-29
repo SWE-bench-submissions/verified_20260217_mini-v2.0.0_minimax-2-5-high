@@ -1,0 +1,35 @@
+diff --git a/sympy/solvers/inequalities.py b/sympy/solvers/inequalities.py
+index 9127d217f1..9c7b2e5b44 100644
+--- a/sympy/solvers/inequalities.py
++++ b/sympy/solvers/inequalities.py
+@@ -463,6 +463,8 @@ def solve_univariate_inequality(expr, gen, relational=True, domain=S.Reals, cont
+     # real.
+     _gen = gen
+     _domain = domain
++    # Save the original expression before any modifications
++    _expr = expr
+     if gen.is_extended_real is False:
+         rv = S.EmptySet
+         return rv if not relational else rv.as_relational(_gen)
+@@ -525,9 +527,20 @@ def solve_univariate_inequality(expr, gen, relational=True, domain=S.Reals, cont
+                 if solns is None:
+                     # in which case we raise ValueError
+                     raise ValueError
+-            except (ValueError, NotImplementedError):
++            except NotImplementedError:
+                 # replace gen with generic x since it's
+                 # univariate anyway
++                # If the expression is an equality (Eq), return a ConditionSet
++                # instead of raising NotImplementedError
++                if isinstance(expr, Eq):
++                    # Use the original expression and symbol
++                    return solveset(_expr.lhs - _expr.rhs, _gen, _domain)
++                raise NotImplementedError(filldedent('''
++                    The inequality, %s, cannot be solved using
++                    solve_univariate_inequality.
++                    ''' % expr.subs(gen, Symbol('x'))))
++            
++            except ValueError:
+                 raise NotImplementedError(filldedent('''
+                     The inequality, %s, cannot be solved using
+                     solve_univariate_inequality.

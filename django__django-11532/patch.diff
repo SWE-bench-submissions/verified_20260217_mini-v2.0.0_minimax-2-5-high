@@ -1,0 +1,23 @@
+diff --git a/django/core/mail/utils.py b/django/core/mail/utils.py
+index d18dfe4667..bbd32f87a5 100644
+--- a/django/core/mail/utils.py
++++ b/django/core/mail/utils.py
+@@ -13,7 +13,17 @@ class CachedDnsName:
+ 
+     def get_fqdn(self):
+         if not hasattr(self, '_fqdn'):
+-            self._fqdn = socket.getfqdn()
++            fqdn = socket.getfqdn()
++            # Encode to punycode (IDNA) if the hostname contains non-ASCII
++            # characters. This is needed because the hostname is used in the
++            # Message-ID header, which may be encoded using a non-unicode
++            # charset (e.g., iso-8859-1), and such charsets cannot encode
++            # non-ASCII characters.
++            try:
++                fqdn.encode('ascii')
++            except UnicodeEncodeError:
++                fqdn = fqdn.encode('idna').decode('ascii')
++            self._fqdn = fqdn
+         return self._fqdn
+ 
+ 

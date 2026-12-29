@@ -1,0 +1,79 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..ad024b4ca 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -109,7 +109,25 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
++    def is_literal(node: ast.AST) -> bool:
++        """Check if the node represents typing.Literal or similar."""
++        if isinstance(node, ast.Name):
++            return node.id == 'Literal'
++        elif isinstance(node, ast.Attribute):
++            if node.attr == 'Literal':
++                value = node.value
++                if isinstance(value, ast.Name):
++                    return value.id in ('typing', 'typing_extensions')
++                elif isinstance(value, ast.Attribute):
++                    # Handle typing_extensions.Literal
++                    if value.attr == 'typing':
++                        return isinstance(value.value, ast.Name) and value.value.id == 'typing_extensions'
++        return False
++
++    in_literal = False
++
+     def unparse(node: ast.AST) -> List[Node]:
++        nonlocal in_literal
+         if isinstance(node, ast.Attribute):
+             return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
+         elif isinstance(node, ast.BinOp):
+@@ -122,6 +140,16 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Constant):  # type: ignore
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
++            elif in_literal:
++                # Inside Literal[...], use sig_literal nodes to avoid xref
++                if isinstance(node.value, bool):
++                    return [addnodes.desc_sig_keyword('', str(node.value))]
++                elif isinstance(node.value, int):
++                    return [addnodes.desc_sig_literal_number('', str(node.value))]
++                elif isinstance(node.value, str):
++                    return [addnodes.desc_sig_literal_string('', repr(node.value))]
++                else:
++                    return [nodes.Text(repr(node.value))]
+             else:
+                 return [nodes.Text(node.value)]
+         elif isinstance(node, ast.Expr):
+@@ -145,10 +173,18 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Name):
+             return [nodes.Text(node.id)]
+         elif isinstance(node, ast.Subscript):
++            # Check if this is a Literal subscript
++            literal = is_literal(node.value)
++            if literal:
++                # Save previous state and set in_literal flag
++                prev_in_literal = in_literal
++                in_literal = True
+             result = unparse(node.value)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+             result.extend(unparse(node.slice))
+             result.append(addnodes.desc_sig_punctuation('', ']'))
++            if literal:
++                in_literal = prev_in_literal
+             return result
+         elif isinstance(node, ast.Tuple):
+             if node.elts:
+@@ -167,7 +203,11 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 if isinstance(node, ast.Ellipsis):
+                     return [addnodes.desc_sig_punctuation('', "...")]
+                 elif isinstance(node, ast.NameConstant):
+-                    return [nodes.Text(node.value)]
++                    if in_literal:
++                        # Inside Literal[...], use sig_literal nodes to avoid xref
++                        return [addnodes.desc_sig_keyword('', str(node.value))]
++                    else:
++                        return [nodes.Text(node.value)]
+ 
+             raise SyntaxError  # unsupported syntax
+ 

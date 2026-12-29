@@ -1,0 +1,59 @@
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index b48d0df9c0..7ed935daa1 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -210,6 +210,22 @@ class QuerySet:
+ 
+     @query.setter
+     def query(self, value):
++        if value._iterable_class is not None:
++            # The query was created by values() or values_list().
++            # Set the appropriate iterable class based on what was stored.
++            from django.db.models.query import (
++                ValuesIterable, ValuesListIterable,
++                NamedValuesListIterable, FlatValuesListIterable,
++            )
++            iterable_class_name = value._iterable_class
++            if iterable_class_name == 'ValuesIterable':
++                self._iterable_class = ValuesIterable
++            elif iterable_class_name == 'ValuesListIterable':
++                self._iterable_class = ValuesListIterable
++            elif iterable_class_name == 'NamedValuesListIterable':
++                self._iterable_class = NamedValuesListIterable
++            elif iterable_class_name == 'FlatValuesListIterable':
++                self._iterable_class = FlatValuesListIterable
+         self._query = value
+ 
+     def as_manager(cls):
+@@ -829,6 +845,7 @@ class QuerySet:
+         fields += tuple(expressions)
+         clone = self._values(*fields, **expressions)
+         clone._iterable_class = ValuesIterable
++        clone.query._iterable_class = 'ValuesIterable'
+         return clone
+ 
+     def values_list(self, *fields, flat=False, named=False):
+@@ -860,6 +877,7 @@ class QuerySet:
+             else FlatValuesListIterable if flat
+             else ValuesListIterable
+         )
++        clone.query._iterable_class = clone._iterable_class.__name__
+         return clone
+ 
+     def dates(self, field_name, kind, order='ASC'):
+diff --git a/django/db/models/sql/query.py b/django/db/models/sql/query.py
+index 4648daf395..bba6cc0b70 100644
+--- a/django/db/models/sql/query.py
++++ b/django/db/models/sql/query.py
+@@ -199,6 +199,11 @@ class Query(BaseExpression):
+         # excluding annotation_select and extra_select.
+         self.values_select = ()
+ 
++        # Stores the class name of the iterable to use when evaluating the query.
++        # This is set by values() and values_list() to ensure correct behavior
++        # when the query is pickled and restored.
++        self._iterable_class = None
++
+         # SQL annotation-related attributes
+         self.annotations = {}  # Maps alias -> Annotation Expression
+         self.annotation_select_mask = None

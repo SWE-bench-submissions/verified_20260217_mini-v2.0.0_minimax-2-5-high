@@ -1,0 +1,49 @@
+diff --git a/django/db/models/sql/datastructures.py b/django/db/models/sql/datastructures.py
+index 1edf040e82..116468c0e4 100644
+--- a/django/db/models/sql/datastructures.py
++++ b/django/db/models/sql/datastructures.py
+@@ -22,6 +22,27 @@ class Empty:
+     pass
+ 
+ 
++def _filtered_relation_equals(fr1, fr2):
++    """
++    Compare two FilteredRelation objects for equality in Join.equals().
++    
++    If both have filtered_relations, compare relation_name and condition.
++    If one is None and the other is not, allow reuse (for condition resolution).
++    If both are None, they are equal.
++    """
++    if fr1 is None and fr2 is None:
++        return True
++    if fr1 is None or fr2 is None:
++        # One has filtered_relation, the other doesn't.
++        # Allow reuse (e.g., for condition resolution inside a FilteredRelation).
++        return True
++    # Both have filtered_relations - compare relation_name and condition
++    return (
++        fr1.relation_name == fr2.relation_name
++        and fr1.condition == fr2.condition
++    )
++
++
+ class Join:
+     """
+     Used by sql.Query and sql.SQLCompiler to generate JOIN clauses into the
+@@ -162,8 +183,14 @@ class Join:
+         return hash(self.identity)
+ 
+     def equals(self, other):
+-        # Ignore filtered_relation in equality check.
+-        return self.identity[:-1] == other.identity[:-1]
++        # If both have filtered_relations, compare them (including condition).
++        # If one has filtered_relation and the other doesn't, allow reuse
++        # (this allows a condition to reuse the FilteredRelation's join).
++        # If neither has filtered_relation, compare without it (original behavior).
++        return (
++            self.identity[:-1] == other.identity[:-1]
++            and _filtered_relation_equals(self.filtered_relation, other.filtered_relation)
++        )
+ 
+     def demote(self):
+         new = self.relabeled_clone({})

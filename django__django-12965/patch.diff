@@ -1,0 +1,30 @@
+diff --git a/django/db/backends/mysql/compiler.py b/django/db/backends/mysql/compiler.py
+index 3682d6da05..3ce6242cb2 100644
+--- a/django/db/backends/mysql/compiler.py
++++ b/django/db/backends/mysql/compiler.py
+@@ -15,6 +15,10 @@ class SQLInsertCompiler(compiler.SQLInsertCompiler, SQLCompiler):
+ 
+ class SQLDeleteCompiler(compiler.SQLDeleteCompiler, SQLCompiler):
+     def as_sql(self):
++        # Ensure the alias is in the query's alias_refcount. This is needed
++        # for the case of Model.objects.all() where there's no WHERE clause
++        # and thus no filters have been applied to populate alias_refcount.
++        self.query.get_initial_alias()
+         if self.connection.features.update_can_self_select or self.single_alias:
+             return super().as_sql()
+         # MySQL and MariaDB < 10.3.2 doesn't support deletion with a subquery
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index 29e33c075f..277bbc5c99 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1423,6 +1423,10 @@ class SQLDeleteCompiler(SQLCompiler):
+         Create the SQL for this query. Return the SQL string and list of
+         parameters.
+         """
++        # Ensure the alias is in the query's alias_refcount. This is needed
++        # for the case of Model.objects.all() where there's no WHERE clause
++        # and thus no filters have been applied to populate alias_refcount.
++        self.query.get_initial_alias()
+         if self.single_alias:
+             return self._as_sql(self.query)
+         innerq = self.query.clone()

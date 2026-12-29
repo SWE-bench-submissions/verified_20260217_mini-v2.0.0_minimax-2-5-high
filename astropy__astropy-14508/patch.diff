@@ -1,0 +1,35 @@
+diff --git a/astropy/io/fits/card.py b/astropy/io/fits/card.py
+index 118bfced8..656873e92 100644
+--- a/astropy/io/fits/card.py
++++ b/astropy/io/fits/card.py
+@@ -1299,6 +1299,30 @@ def _format_value(value):
+ 
+ def _format_float(value):
+     """Format a floating number to make sure it gets the decimal point."""
++    # First try Python's default string representation, which is usually
++    # the shortest representation that preserves the value exactly.
++    value_str = str(value)
++
++    # Normalize lowercase 'e' to uppercase 'E' for FITS compatibility.
++    if "e" in value_str:
++        value_str = value_str.replace("e", "E")
++
++    # Check if the string is suitable for FITS:
++    # 1. Must fit in 20 characters
++    # 2. Must have a decimal point or E notation (to distinguish from integer)
++    if len(value_str) <= 20 and ("." in value_str or "E" in value_str):
++        # Handle E notation normalization (pad exponent to 2 digits)
++        if "E" in value_str:
++            significand, exponent = value_str.split("E")
++            if exponent[0] in ("+", "-"):
++                sign = exponent[0]
++                exponent = exponent[1:]
++            else:
++                sign = ""
++            value_str = f"{significand}E{sign}{int(exponent):02d}"
++        return value_str
++
++    # Fall back to the original formatting approach.
+     value_str = f"{value:.16G}"
+     if "." not in value_str and "E" not in value_str:
+         value_str += ".0"

@@ -1,0 +1,26 @@
+diff --git a/xarray/core/dataset.py b/xarray/core/dataset.py
+index 620f32f8..4bd9a582 100644
+--- a/xarray/core/dataset.py
++++ b/xarray/core/dataset.py
+@@ -365,7 +365,9 @@ class DataVariables(Mapping[Any, "DataArray"]):
+         )
+ 
+     def __len__(self) -> int:
+-        return len(self._dataset._variables) - len(self._dataset._coord_names)
++        # We need to handle the case where _coord_names contains items not in _variables
++        # This can happen after certain index operations like reset_index(drop=True)
++        return len(set(self._dataset._variables) - self._dataset._coord_names)
+ 
+     def __contains__(self, key: Hashable) -> bool:
+         return key in self._dataset._variables and key not in self._dataset._coord_names
+@@ -1361,7 +1363,9 @@ class Dataset(
+         return key in self._variables
+ 
+     def __len__(self) -> int:
+-        return len(self.data_vars)
++        # We need to handle the case where _coord_names contains items not in _variables
++        # This can happen after certain index operations like reset_index(drop=True)
++        return len(set(self._variables) - self._coord_names)
+ 
+     def __bool__(self) -> bool:
+         return bool(self.data_vars)

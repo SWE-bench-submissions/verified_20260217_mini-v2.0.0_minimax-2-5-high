@@ -1,0 +1,35 @@
+diff --git a/django/forms/models.py b/django/forms/models.py
+index dafc11f995..a88ec58f6a 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -13,6 +13,7 @@ from django.forms.forms import BaseForm, DeclarativeFieldsMetaclass
+ from django.forms.formsets import BaseFormSet, formset_factory
+ from django.forms.utils import ErrorList
+ from django.forms.widgets import (
++    RadioSelect,
+     HiddenInput, MultipleHiddenInput, SelectMultiple,
+ )
+ from django.utils.text import capfirst, get_text_list
+@@ -1185,8 +1186,20 @@ class ModelChoiceField(ChoiceField):
+                  required=True, widget=None, label=None, initial=None,
+                  help_text='', to_field_name=None, limit_choices_to=None,
+                  **kwargs):
+-        if required and (initial is not None):
+-            self.empty_label = None
++        # Avoid showing blank for RadioSelect when required is True,
++        # since radios have an inherent unfilled state.
++        if required:
++            # Check if widget is or will be a RadioSelect (class or instance)
++            is_radioselect = False
++            if widget is not None:
++                if isinstance(widget, type) and issubclass(widget, RadioSelect):
++                    is_radioselect = True
++                elif isinstance(widget, RadioSelect):
++                    is_radioselect = True
++            if is_radioselect:
++                self.empty_label = None
++            else:
++                self.empty_label = empty_label
+         else:
+             self.empty_label = empty_label
+ 

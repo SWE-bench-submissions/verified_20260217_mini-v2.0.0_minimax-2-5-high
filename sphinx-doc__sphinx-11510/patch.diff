@@ -1,0 +1,108 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..e0d621a00 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -376,6 +376,103 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
++
++        # Check if we should emit source-read event
++        # (only for non-literal/non-code includes)
++        if 'literal' not in self.options and 'code' not in self.options:
++            # Read the file content
++            from docutils import io, utils
++            from pathlib import Path
++            
++            path = Path(filename)
++            encoding = self.options.get(
++                'encoding', self.state.document.settings.input_encoding)
++            e_handler = self.state.document.settings.input_encoding_error_handler
++            tab_width = self.options.get(
++                'tab-width', self.state.document.settings.tab_width)
++            
++            try:
++                include_file = io.FileInput(source_path=path,
++                                            encoding=encoding,
++                                            error_handler=e_handler)
++            except UnicodeEncodeError as err:
++                raise self.severe(f'Problems with "{self.name}" directive path:\n'
++                                  f'Cannot encode input file path "{path}" '
++                                  '(wrong locale?).')
++            except OSError as err:
++                raise self.severe(f'Problems with "{self.name}" directive '
++                                  f'path:\n{io.error_string(err)}.')
++            else:
++                self.state.document.settings.record_dependencies.add(path)
++
++            # Get to-be-included content
++            startline = self.options.get('start-line', None)
++            endline = self.options.get('end-line', None)
++            try:
++                if startline or (endline is not None):
++                    lines = include_file.readlines()
++                    rawtext = ''.join(lines[startline:endline])
++                else:
++                    rawtext = include_file.read()
++            except UnicodeError as err:
++                raise self.severe(f'Problem with "{self.name}" directive:\n'
++                                  + io.error_string(err))
++
++            # Process start-after/end-before options BEFORE emitting source-read
++            # This ensures the options work on the original file content
++            from docutils import statemachine
++            
++            after_text = self.options.get('start-after', None)
++            if after_text:
++                after_index = rawtext.find(after_text)
++                if after_index < 0:
++                    raise self.severe('Problem with "start-after" option of "%s" '
++                                      'directive:\nText not found.' % self.name)
++                rawtext = rawtext[after_index + len(after_text):]
++
++            before_text = self.options.get('end-before', None)
++            if before_text:
++                before_index = rawtext.find(before_text)
++                if before_index < 0:
++                    raise self.severe('Problem with "end-before" option of "%s" '
++                                      'directive:\nText not found.' % self.name)
++                rawtext = rawtext[:before_index]
++
++            # Emit the source-read event for the included file
++            docname = self.env.path2doc(filename)
++            if docname:
++                arg = [rawtext]
++                self.env.events.emit('source-read', docname, arg)
++                rawtext = arg[0]
++
++            include_lines = statemachine.string2lines(rawtext, tab_width,
++                                                      convert_whitespace=True)
++            for i, line in enumerate(include_lines):
++                if len(line) > self.state.document.settings.line_length_limit:
++                    raise self.warning('"%s": line %d exceeds the'
++                                       ' line-length-limit.' % (path, i+1))
++
++            # Insert the modified content into the state machine
++            # This is similar to what the parent class does
++            current_source = self.state.document.current_source
++            include_log = self.state.document.include_log
++            clip_options = (startline, endline, before_text, after_text)
++            if not include_log:
++                include_log.append((utils.relative_path(None, current_source),
++                                   (None, None, None, None)))
++            if (path, clip_options) in include_log:
++                master_paths = (pth for (pth, opt) in reversed(include_log))
++                inclusion_chain = '\n> '.join((path, *master_paths))
++                raise self.warning('circular inclusion in "%s" directive:\n%s'
++                                   % (self.name, inclusion_chain))
++
++            # Include as rST source
++            include_lines += ['', '.. end of inclusion from "%s"' % path]
++            self.state_machine.insert_input(include_lines, str(path))
++            include_log.append((path, clip_options))
++            return []
++
++        # For literal or code includes, use the default behavior
+         return super().run()
+ 
+ 

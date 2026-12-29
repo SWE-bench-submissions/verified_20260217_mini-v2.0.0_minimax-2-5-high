@@ -1,0 +1,17 @@
+diff --git a/src/_pytest/unittest.py b/src/_pytest/unittest.py
+index 773f545af..ee14b9b77 100644
+--- a/src/_pytest/unittest.py
++++ b/src/_pytest/unittest.py
+@@ -121,8 +121,11 @@ class TestCaseFunction(Function):
+             self._request._fillfixtures()
+ 
+     def teardown(self):
++        # Skip calling the explicit tearDown if the test was skipped.
++        # See https://github.com/pytest-dev/pytest/issues/7211
+         if self._explicit_tearDown is not None:
+-            self._explicit_tearDown()
++            if not self._store.get(skipped_by_mark_key, False):
++                self._explicit_tearDown()
+             self._explicit_tearDown = None
+         self._testcase = None
+         self._obj = None

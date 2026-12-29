@@ -1,0 +1,83 @@
+diff --git a/pylint/config/argument.py b/pylint/config/argument.py
+index 30a5fd175..5d97d2296 100644
+--- a/pylint/config/argument.py
++++ b/pylint/config/argument.py
+@@ -114,15 +114,76 @@ def _regex_transformer(value: str) -> Pattern[str]:
+ def _regexp_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+     """Transforms a comma separated list of regular expressions."""
+     patterns: list[Pattern[str]] = []
+-    for pattern in _csv_transformer(value):
++    for pattern in _parse_rich_type_value(value):
+         patterns.append(_regex_transformer(pattern))
+     return patterns
+ 
+ 
++def _parse_rich_type_value(value: str) -> list[str]:
++    """Splits the value on commas, but respects regex constructs like {}, [], ().
++
++    This allows using regex quantifiers like {1,3} in the patterns.
++    """
++    # Handle empty values
++    if not value:
++        return []
++
++    result: list[str] = []
++    current = ""
++    # Track depth of various regex constructs
++    brace_depth = 0  # for {}
++    bracket_depth = 0  # for []
++    paren_depth = 0  # for ()
++
++    i = 0
++    while i < len(value):
++        char = value[i]
++
++        # Handle escape sequences - skip the next character
++        if char == '\\':
++            current += char + value[i + 1]
++            i += 2
++            continue
++
++        # Track brace depth (for quantifiers like {1,3})
++        if char == '{':
++            brace_depth += 1
++        elif char == '}':
++            brace_depth -= 1
++
++        # Track bracket depth (for character classes like [a,b])
++        if char == '[':
++            bracket_depth += 1
++        elif char == ']':
++            bracket_depth -= 1
++
++        # Track paren depth (for groups like (foo,bar))
++        if char == '(':
++            paren_depth += 1
++        elif char == ')':
++            paren_depth -= 1
++
++        # Split on comma only if not inside any construct
++        if char == ',' and brace_depth == 0 and bracket_depth == 0 and paren_depth == 0:
++            if current.strip():
++                result.append(current.strip())
++            current = ""
++        else:
++            current += char
++
++        i += 1
++
++    # Add the last part
++    if current.strip():
++        result.append(current.strip())
++
++    return result
++
++
+ def _regexp_paths_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+     """Transforms a comma separated list of regular expressions paths."""
+     patterns: list[Pattern[str]] = []
+-    for pattern in _csv_transformer(value):
++    for pattern in _parse_rich_type_value(value):
+         patterns.append(
+             re.compile(
+                 str(pathlib.PureWindowsPath(pattern)).replace("\\", "\\\\")
