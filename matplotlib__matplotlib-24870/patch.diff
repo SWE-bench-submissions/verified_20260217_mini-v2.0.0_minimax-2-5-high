@@ -1,0 +1,42 @@
+diff --git a/lib/matplotlib/contour.py b/lib/matplotlib/contour.py
+index 144eadeae2..8afc4a2d0b 100644
+--- a/lib/matplotlib/contour.py
++++ b/lib/matplotlib/contour.py
+@@ -1448,11 +1448,35 @@ class QuadContourSet(ContourSet):
+         nargs = len(args)
+         if nargs <= 2:
+             z = ma.asarray(args[0], dtype=np.float64)
++            # Check if input z is boolean; if so, default to levels at 0.5
++            # (unless levels are explicitly provided).
++            # For line contours, use [0.5]; for filled contours, use [0, 0.5, 1]
++            # to properly show the False region, boundary, and True region.
++            if (self.levels is None and len(args) < 2
++                    and isinstance(args[0], np.ndarray)
++                    and args[0].dtype == np.bool_):
++                if self.filled:
++                    args = ([0, 0.5, 1],)
++                else:
++                    args = ([0.5],)
++            else:
++                args = args[1:]
+             x, y = self._initialize_x_y(z)
+-            args = args[1:]
+         elif nargs <= 4:
+             x, y, z = self._check_xyz(args[:3], kwargs)
+-            args = args[3:]
++            # Check if input z is boolean; if so, default to levels at 0.5
++            # (unless levels are explicitly provided).
++            # For line contours, use [0.5]; for filled contours, use [0, 0.5, 1]
++            # to properly show the False region, boundary, and True region.
++            if (self.levels is None and len(args) < 4
++                    and isinstance(args[2], np.ndarray)
++                    and args[2].dtype == np.bool_):
++                if self.filled:
++                    args = ([0, 0.5, 1],)
++                else:
++                    args = ([0.5],)
++            else:
++                args = args[3:]
+         else:
+             raise _api.nargs_error(fn, takes="from 1 to 4", given=nargs)
+         z = ma.masked_invalid(z, copy=False)

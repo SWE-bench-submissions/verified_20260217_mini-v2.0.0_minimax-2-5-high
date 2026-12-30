@@ -1,0 +1,62 @@
+diff --git a/pylint/config/argument.py b/pylint/config/argument.py
+index 0bb732b5..52b4b213 100644
+--- a/pylint/config/argument.py
++++ b/pylint/config/argument.py
+@@ -457,6 +457,7 @@ class _CallableArgument(_Argument):
+         kwargs: dict[str, Any],
+         hide_help: bool,
+         section: str | None,
++        nargs: int | None = None,
+     ) -> None:
+         super().__init__(
+             flags=flags, arg_help=arg_help, hide_help=hide_help, section=section
+@@ -467,3 +468,6 @@ class _CallableArgument(_Argument):
+ 
+         self.kwargs = kwargs
+         """Any additional arguments passed to the action."""
++
++        self.nargs = nargs
++        """The number of arguments the option expects (None means default behavior)."""
+diff --git a/pylint/config/arguments_manager.py b/pylint/config/arguments_manager.py
+index ea87de82..523d4706 100644
+--- a/pylint/config/arguments_manager.py
++++ b/pylint/config/arguments_manager.py
+@@ -218,6 +218,7 @@ class _ArgumentsManager:
+                 **argument.kwargs,
+                 action=argument.action,
+                 help=argument.help,
++                nargs=argument.nargs,
+             )
+         elif isinstance(argument, _ExtendArgument):
+             section_group.add_argument(
+diff --git a/pylint/config/utils.py b/pylint/config/utils.py
+index 8c790416..a8bb54fb 100644
+--- a/pylint/config/utils.py
++++ b/pylint/config/utils.py
+@@ -64,6 +64,18 @@ def _convert_option_to_argument(
+             section=optdict.get("group", None),
+         )
+     if not isinstance(action, str) and issubclass(action, _CallbackAction):
++        # Check if this option doesn't take any argument (like --verbose)
++        # by looking at PREPROCESSABLE_OPTIONS
++        # Import here to avoid circular imports
++        from pylint.config.utils import PREPROCESSABLE_OPTIONS
++        
++        nargs = None
++        opt_name = f"--{opt}"
++        if opt_name in PREPROCESSABLE_OPTIONS:
++            takearg, _ = PREPROCESSABLE_OPTIONS[opt_name]
++            if not takearg:
++                nargs = 0
++        
+         return _CallableArgument(
+             flags=flags,
+             action=action,
+@@ -71,6 +83,7 @@ def _convert_option_to_argument(
+             kwargs=optdict.get("kwargs", {}),
+             hide_help=optdict.get("hide", False),
+             section=optdict.get("group", None),
++            nargs=nargs,
+         )
+     try:
+         default = optdict["default"]

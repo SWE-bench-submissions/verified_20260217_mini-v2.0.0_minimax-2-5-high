@@ -1,0 +1,21 @@
+diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py
+index 5203e3232c..bf3a525541 100644
+--- a/lib/matplotlib/axes/_base.py
++++ b/lib/matplotlib/axes/_base.py
+@@ -2458,6 +2458,16 @@ class _AxesBase(martist.Artist):
+         visible_only : bool, default: False
+             Whether to exclude invisible artists.
+         """
++        # If there are no children that can contribute to the data limits,
++        # don't reset the dataLim. This prevents losing existing data limits
++        # when a twinned axis triggers a unit change on a shared axis.
++        has_children = any(
++            isinstance(artist, (mlines.Line2D, mpatches.Patch, mimage.AxesImage))
++            and (not visible_only or artist.get_visible())
++            for artist in self._children
++        )
++        if not has_children:
++            return
+         # Collections are deliberately not supported (yet); see
+         # the TODO note in artists.py.
+         self.dataLim.ignore(True)

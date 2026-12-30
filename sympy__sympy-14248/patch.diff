@@ -1,0 +1,151 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..f9903b505 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,9 +1477,34 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
+-        terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
+-        return tex
++        from sympy import MatMul
++        from sympy.core import S
++        
++        PREC = precedence(expr)
++        terms = [self.parenthesize(arg, PREC) for arg in expr.args]
++        
++        # Handle negative terms - similar to _print_Add
++        l = []
++        for i, term in enumerate(terms):
++            # Check if the original arg was a MatMul with negative coefficient
++            if isinstance(expr.args[i], MatMul) and expr.args[i].args and expr.args[i].args[0] == S.NegativeOne:
++                # This is a negative term
++                if i == 0:
++                    l.append(term)  # First term, just use the negative sign as is
++                else:
++                    # For subsequent terms, replace the leading '-' with ' - '
++                    if term.startswith('-'):
++                        l.append(' - ' + term[1:])
++                    else:
++                        l.append(' - ' + term)
++            else:
++                # Positive term
++                if i == 0:
++                    l.append(term)
++                else:
++                    l.append(' + ' + term)
++        
++        return ''.join(l)
+ 
+     def _print_MatMul(self, expr):
+         from sympy import Add, MatAdd, HadamardProduct
+@@ -1488,6 +1513,11 @@ def parens(x):
+             if isinstance(x, (Add, MatAdd, HadamardProduct)):
+                 return r"\left(%s\right)" % self._print(x)
+             return self._print(x)
++
++        # Handle negative coefficients
++        if expr.args and expr.args[0] == S.NegativeOne:
++            terms = [parens(arg) for arg in expr.args[1:]]
++            return '-' + ' '.join(terms) if terms else '-'
+         return ' '.join(map(parens, expr.args))
+ 
+     def _print_Mod(self, expr, exp=None):
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..1d4aa44b8 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -819,7 +819,37 @@ def _print_BlockMatrix(self, B):
+         return self._print(B.blocks)
+ 
+     def _print_MatAdd(self, expr):
+-        return self._print_seq(expr.args, None, None, ' + ')
++        from sympy import MatMul
++        from sympy.core import S
++        
++        terms = list(expr.args)
++        pforms = []
++        
++        for i, term in enumerate(terms):
++            # Check if term is MatMul with negative coefficient
++            if isinstance(term, MatMul) and term.args and term.args[0] == S.NegativeOne:
++                # Create a new MatMul with positive coefficient for printing
++                if len(term.args) > 1:
++                    new_term = MatMul(*term.args[1:], evaluate=False)
++                else:
++                    new_term = S.One
++                pform = self._print(new_term)
++                
++                # Add minus sign - similar to pretty_negative in _print_Add
++                if i == 0:
++                    if pform.height() > 1:
++                        pform_neg = '- '
++                    else:
++                        pform_neg = '-'
++                else:
++                    pform_neg = ' - '
++                
++                p = stringPict.next(pform_neg, *pform)
++                pforms.append(prettyForm(binding=prettyForm.NEG, *p))
++            else:
++                pforms.append(self._print(term))
++        
++        return prettyForm.__add__(*pforms)
+ 
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..dd7d2234f 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -304,7 +304,13 @@ def _print_Mul(self, expr):
+             return sign + '*'.join(a_str) + "/(%s)" % '*'.join(b_str)
+ 
+     def _print_MatMul(self, expr):
+-        return '*'.join([self.parenthesize(arg, precedence(expr))
++        from sympy import MatAdd
++        prec = precedence(expr)
++        # Handle -1 coefficient (NegativeOne)
++        if expr.args and expr.args[0] == S.NegativeOne:
++            terms = [self.parenthesize(arg, prec) for arg in expr.args[1:]]
++            return '-' + '*'.join(terms) if terms else '-'
++        return '*'.join([self.parenthesize(arg, prec)
+             for arg in expr.args])
+ 
+     def _print_HadamardProduct(self, expr):
+@@ -312,8 +318,32 @@ def _print_HadamardProduct(self, expr):
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        from sympy import MatMul
++        PREC = precedence(expr)
++        terms = [self.parenthesize(arg, PREC) for arg in expr.args]
++        
++        # Handle negative terms - similar to _print_Add
++        l = []
++        for i, term in enumerate(terms):
++            # Check if the original arg was a MatMul with negative coefficient of -1
++            if isinstance(expr.args[i], MatMul) and expr.args[i].args and expr.args[i].args[0] == S.NegativeOne:
++                # This is a negative term
++                if i == 0:
++                    l.append(term)  # First term, just use the negative sign as is
++                else:
++                    # For subsequent terms, replace the leading '-' with ' - '
++                    if term.startswith('-'):
++                        l.append(' - ' + term[1:])
++                    else:
++                        l.append(' - ' + term)
++            else:
++                # Positive term
++                if i == 0:
++                    l.append(term)
++                else:
++                    l.append(' + ' + term)
++        
++        return ''.join(l)
+ 
+     def _print_NaN(self, expr):
+         return 'nan'

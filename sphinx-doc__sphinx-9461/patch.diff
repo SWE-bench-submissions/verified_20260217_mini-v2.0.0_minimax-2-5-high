@@ -1,0 +1,82 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index 1cecb1f79..10dff23d0 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -2648,6 +2648,13 @@ class AttributeDocumenter(GenericAliasMixin, NewTypeMixin, SlotsMixin,  # type:
+         super().add_content(more_content, no_docstring)
+ 
+ 
++def _is_classmethod_property(obj: Any) -> bool:
++    """Check if obj is a classmethod wrapping a property (Python 3.9+)."""
++    if type(obj) is classmethod:
++        return isinstance(obj.__func__, property)
++    return False
++
++
+ class PropertyDocumenter(DocstringStripSignatureMixin, ClassLevelDocumenter):  # type: ignore
+     """
+     Specialized Documenter subclass for properties.
+@@ -2661,11 +2668,43 @@ class PropertyDocumenter(DocstringStripSignatureMixin, ClassLevelDocumenter):  #
+     @classmethod
+     def can_document_member(cls, member: Any, membername: str, isattr: bool, parent: Any
+                             ) -> bool:
+-        return inspect.isproperty(member) and isinstance(parent, ClassDocumenter)
++        if inspect.isproperty(member) and isinstance(parent, ClassDocumenter):
++            return True
++        # Check for classmethod-wrapped property (Python 3.9+)
++        if isinstance(parent, ClassDocumenter):
++            __dict__ = safe_getattr(parent.object, '__dict__', {})
++            if membername in __dict__:
++                return _is_classmethod_property(__dict__[membername])
++        return False
+ 
+     def document_members(self, all_members: bool = False) -> None:
+         pass
+ 
++    def import_object(self, raiseerror: bool = False) -> bool:
++        """Import the object.
++
++        Override to handle classmethod-wrapped properties (Python 3.9+).
++        """
++        # First try the normal import
++        ret = import_object(self.modname, self.objpath, self.objtype,
++                            attrgetter=self.get_attr,
++                            warningiserror=self.config.autodoc_warningiserror)
++        self.module, self.parent, self.object_name, self.object = ret
++        if ismock(self.object):
++            self.object = undecorate(self.object)
++
++        # Check if this is a classmethod-wrapped property
++        # If so, we need to get the actual property from the class's __dict__
++        if self.parent and self.object_name:
++            __dict__ = safe_getattr(self.parent, '__dict__', {})
++            if self.object_name in __dict__:
++                obj = __dict__[self.object_name]
++                if _is_classmethod_property(obj):
++                    # Replace self.object with the actual property
++                    self.object = obj.__func__
++
++        return True
++
+     def get_real_modname(self) -> str:
+         real_modname = self.get_attr(self.parent or self.object, '__module__', None)
+         return real_modname or self.modname
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index 1a8ea0973..16de31a45 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -280,6 +280,14 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable
+ 
+             unmangled = unmangle(subject, name)
+             if unmangled and unmangled not in members:
++                # Check if this is a classmethod-wrapped property (Python 3.9+)
++                # If so, use the property object instead of the evaluated value
++                if name in obj_dict:
++                    obj = obj_dict[name]
++                    if type(obj) is classmethod and isinstance(obj.__func__, property):
++                        # Use the property object for documentation
++                        value = obj.__func__
++
+                 if name in obj_dict:
+                     members[unmangled] = ObjectMember(unmangled, value, class_=subject)
+                 else:

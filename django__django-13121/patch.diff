@@ -1,0 +1,41 @@
+diff --git a/django/db/backends/mysql/operations.py b/django/db/backends/mysql/operations.py
+index af8cfd86b5..5de16307a3 100644
+--- a/django/db/backends/mysql/operations.py
++++ b/django/db/backends/mysql/operations.py
+@@ -288,6 +288,21 @@ class DatabaseOperations(BaseDatabaseOperations):
+             return 'FLOOR(%(lhs)s / POW(2, %(rhs)s))' % {'lhs': lhs, 'rhs': rhs}
+         return super().combine_expression(connector, sub_expressions)
+ 
++    def combine_duration_expression(self, connector, sub_expressions):
++        # DurationField + timedelta returns an INTERVAL, but when both are
++        # durations (e.g., F('estimated_time') + timedelta(1)), the result
++        # should be a duration in microseconds, not an INTERVAL.
++        # Detect this case and strip the INTERVAL wrapper.
++        if all('INTERVAL' in expr for expr in sub_expressions):
++            # Both are durations, extract the values and combine them directly
++            lhs, rhs = sub_expressions
++            # Extract the value from "INTERVAL <value> MICROSECOND"
++            # The format is: "INTERVAL <sql> MICROSECOND"
++            lhs_value = lhs[8:-12].strip()  # Strip "INTERVAL " prefix and " MICROSECOND" suffix
++            rhs_value = rhs[8:-12].strip()
++            return '(%s %s %s)' % (lhs_value, connector, rhs_value)
++        return super().combine_duration_expression(connector, sub_expressions)
++
+     def get_db_converters(self, expression):
+         converters = super().get_db_converters(expression)
+         internal_type = expression.output_field.get_internal_type()
+diff --git a/django/db/backends/sqlite3/base.py b/django/db/backends/sqlite3/base.py
+index 31e8a55a43..cf32f54628 100644
+--- a/django/db/backends/sqlite3/base.py
++++ b/django/db/backends/sqlite3/base.py
+@@ -561,6 +561,10 @@ def _sqlite_format_dtdelta(conn, lhs, rhs):
+         return None
+     # typecast_timestamp returns a date or a datetime without timezone.
+     # It will be formatted as "%Y-%m-%d" or "%Y-%m-%d %H:%M:%S[.%f]"
++    # Duration-only expressions (timedelta + timedelta or timedelta - timedelta)
++    # should return an integer number of microseconds.
++    if isinstance(out, datetime.timedelta):
++        return duration_microseconds(out)
+     return str(out)
+ 
+ 

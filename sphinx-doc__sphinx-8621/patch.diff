@@ -1,0 +1,75 @@
+diff --git a/sphinx/builders/html/transforms.py b/sphinx/builders/html/transforms.py
+index c91da57e9..d0609e03d 100644
+--- a/sphinx/builders/html/transforms.py
++++ b/sphinx/builders/html/transforms.py
+@@ -9,7 +9,7 @@
+ """
+ 
+ import re
+-from typing import Any, Dict
++from typing import Any, Dict, List
+ 
+ from docutils import nodes
+ 
+@@ -44,20 +44,59 @@ class KeyboardTransform(SphinxPostTransform):
+         for node in self.document.traverse(matcher):  # type: nodes.literal
+             parts = self.pattern.split(node[-1].astext())
+             if len(parts) == 1:
++                # single key
++                continue
++
++            if self.is_multiwords_key(parts):
++                # the kbd role contains a multi-words key
++                # (e.g. 'Ctrl-C' which should not be splitted)
+                 continue
+ 
+             node.pop()
+             while parts:
+                 key = parts.pop(0)
+-                node += nodes.literal('', key, classes=["kbd"])
++                if key:
++                    # non-empty key at this position
++                    node += nodes.literal('', key, classes=["kbd"])
++                elif key == '' and parts:
++                    # empty key position - check if next element is a key
++                    # (which happens when separator chars are keys)
++                    next_elem = parts[0]
++                    if next_elem:
++                        node += nodes.literal('', next_elem, classes=["kbd"])
++                        parts.pop(0)
+ 
+                 try:
+                     # key separator (ex. -, +, ^)
+                     sep = parts.pop(0)
+-                    node += nodes.Text(sep)
++                    if sep:
++                        node += nodes.Text(sep)
+                 except IndexError:
+                     pass
+ 
++    def is_multiwords_key(self, parts: List[str]) -> bool:
++        """Check whether the kbd role contains a multi-words key.
++
++        The kbd role can specify multiple keys to be pressed simultaneously
++        using separators (-, +, ^). However, these separators can also be
++        part of the key itself (e.g., the minus key or plus key).
++
++        This method determines if the parts represent multiple keys or
++        a single key that happens to contain separator characters.
++
++        Returns True if it's a single multi-words key (like "Ctrl-C" as a key),
++        False if it's multiple keys to be displayed separately.
++        """
++        # Check for patterns that indicate a single key:
++        # 1. Single separator character as the only non-empty element
++        #    (e.g., '-', '+', '^') -> ['', '-', '']
++        
++        if len(parts) == 3 and parts[0] == '' and parts[2] == '':
++            # Single separator character as the key (e.g., -, +, ^)
++            return True
++
++        return False
++
+ 
+ def setup(app: Sphinx) -> Dict[str, Any]:
+     app.add_post_transform(KeyboardTransform)

@@ -1,0 +1,34 @@
+diff --git a/pylint/lint/expand_modules.py b/pylint/lint/expand_modules.py
+index 5cacc037..e1856503 100644
+--- a/pylint/lint/expand_modules.py
++++ b/pylint/lint/expand_modules.py
+@@ -121,15 +121,20 @@ def expand_modules(
+             is_namespace = modutils.is_namespace(spec)
+             is_directory = modutils.is_directory(spec)
+         if not is_namespace:
+-            result.append(
+-                {
+-                    "path": filepath,
+-                    "name": modname,
+-                    "isarg": True,
+-                    "basepath": filepath,
+-                    "basename": modname,
+-                }
+-            )
++            if _is_ignored_file(
++                filepath, ignore_list, ignore_list_re, ignore_list_paths_re
++            ):
++                pass
++            else:
++                result.append(
++                    {
++                        "path": filepath,
++                        "name": modname,
++                        "isarg": True,
++                        "basepath": filepath,
++                        "basename": modname,
++                    }
++                )
+         has_init = (
+             not (modname.endswith(".__init__") or modname == "__init__")
+             and os.path.basename(filepath) == "__init__.py"

@@ -1,0 +1,58 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..514b652da 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -597,6 +597,7 @@ class Documenter:
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
++                # check current class namespace first
+                 key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
+                 if key in attr_docs:
+                     no_docstring = True
+@@ -606,6 +607,17 @@ class Documenter:
+ 
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)
++                else:
++                    # check base classes' namespaces for attribute documentation
++                    if inspect.isclass(self.parent):
++                        for cls in inspect.getmro(self.parent):
++                            key = (cls.__qualname__, self.objpath[-1])
++                            if key in attr_docs:
++                                no_docstring = True
++                                docstrings = [list(attr_docs[key])]
++                                for i, line in enumerate(self.process_doc(docstrings)):
++                                    self.add_line(line, sourcename, i)
++                                break
+ 
+         # add content from docstrings
+         if not no_docstring:
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index d6e73d36a..13daaaf06 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -309,11 +309,19 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable,
+ 
+     if analyzer:
+         # append instance attributes (cf. self.attr1) if analyzer knows
+-        namespace = '.'.join(objpath)
+         for (ns, name), docstring in analyzer.attr_docs.items():
+-            if namespace == ns and name not in members:
+-                members[name] = ClassAttribute(subject, name, INSTANCEATTR,
+-                                               '\n'.join(docstring))
++            for cls in getmro(subject):
++                if ns == cls.__qualname__:
++                    # found in attr_docs - check if we need to add or update
++                    if name in members:
++                        # member already exists, update docstring if not set
++                        if members[name].docstring is None:
++                            members[name] = ClassAttribute(cls, name, members[name].value,
++                                                           '\n'.join(docstring))
++                    else:
++                        members[name] = ClassAttribute(cls, name, INSTANCEATTR,
++                                                       '\n'.join(docstring))
++                    break
+ 
+     return members
+ 

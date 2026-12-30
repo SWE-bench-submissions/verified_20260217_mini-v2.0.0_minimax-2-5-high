@@ -1,0 +1,26 @@
+diff --git a/django/forms/models.py b/django/forms/models.py
+index 5edbbd376f..709b27fcae 100644
+--- a/django/forms/models.py
++++ b/django/forms/models.py
+@@ -48,9 +48,20 @@ def construct_instance(form, instance, fields=None, exclude=None):
+             continue
+         # Leave defaults for fields that aren't in POST data, except for
+         # checkbox inputs because they don't appear in POST data if not checked.
++        # However, if the cleaned_data value differs from the field's empty value,
++        # the user explicitly set a value in clean() and we should use it.
+         if (f.has_default() and
+                 form[f.name].field.widget.value_omitted_from_data(form.data, form.files, form.add_prefix(f.name))):
+-            continue
++            # Check if the cleaned_data value is the "empty" value for this field
++            # If it is, we use the model default. If it's not, the user explicitly
++            # set a value in clean() and we should use it.
++            field = form[f.name].field
++            # Get what the field would produce for None (no input)
++            empty_value = field.to_python(None)
++            # If cleaned_data value equals the empty value, the user didn't
++            # explicitly set anything, use model default
++            if cleaned_data[f.name] == empty_value:
++                continue
+         # Defer saving file-type fields until after the other fields, so a
+         # callable upload_to can use the values from other fields.
+         if isinstance(f, models.FileField):

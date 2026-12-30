@@ -1,0 +1,33 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index e3b14a41a0..39d2628b47 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -399,6 +399,8 @@ class ModelState:
+     # on the actual save.
+     adding = True
+     fields_cache = ModelStateFieldsCacheDescriptor()
++    # Track if pk was explicitly set by the user in the constructor
++    _pk_is_set = False
+ 
+ 
+ class Model(metaclass=ModelBase):
+@@ -445,6 +447,11 @@ class Model(metaclass=ModelBase):
+         # Now we're left with the unprocessed fields that *must* come from
+         # keywords, or default.
+ 
++        # Check if pk was explicitly set (in args or kwargs)
++        pk_field_name = opts.pk.attname
++        if args or pk_field_name in kwargs or 'pk' in kwargs:
++            self._state._pk_is_set = True
++
+         for field in fields_iter:
+             is_related_object = False
+             # Virtual field
+@@ -851,6 +858,7 @@ class Model(metaclass=ModelBase):
+         if (
+             not force_insert and
+             self._state.adding and
++            not self._state._pk_is_set and
+             self._meta.pk.default and
+             self._meta.pk.default is not NOT_PROVIDED
+         ):

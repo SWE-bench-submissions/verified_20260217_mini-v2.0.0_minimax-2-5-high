@@ -1,0 +1,25 @@
+diff --git a/django/db/models/deletion.py b/django/db/models/deletion.py
+index 3a462f1c4c..434be15bac 100644
+--- a/django/db/models/deletion.py
++++ b/django/db/models/deletion.py
+@@ -232,9 +232,19 @@ class Collector:
+         """
+         Get a QuerySet of objects related to `objs` via the relation `related`.
+         """
+-        return related.related_model._base_manager.using(self.using).filter(
++        qs = related.related_model._base_manager.using(self.using).filter(
+             **{"%s__in" % related.field.name: objs}
+         )
++        # We only need the pk and foreign keys to call on_delete handlers and
++        # to collect related objects for deletion. Selecting only these fields
++        # avoids unnecessary database queries and prevents potential issues
++        # with fields that may contain invalid data (e.g., corrupted text fields).
++        model = related.related_model
++        fields = [model._meta.pk.name]
++        for field in model._meta.concrete_fields:
++            if field.is_relation and field != model._meta.pk:
++                fields.append(field.name)
++        return qs.only(*fields)
+ 
+     def instances_with_model(self):
+         for model, instances in self.data.items():

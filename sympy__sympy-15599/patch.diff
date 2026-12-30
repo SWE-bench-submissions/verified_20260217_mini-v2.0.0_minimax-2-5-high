@@ -1,0 +1,39 @@
+diff --git a/sympy/core/mod.py b/sympy/core/mod.py
+index eae25630c..22343529e 100644
+--- a/sympy/core/mod.py
++++ b/sympy/core/mod.py
+@@ -123,9 +123,32 @@ def doit(p, q):
+             for arg in p.args:
+                 both_l[isinstance(arg, cls)].append(arg)
+ 
+-            if mod_l and all(inner.args[1] == q for inner in mod_l):
++            was = non_mod_l[:]
++            non_mod_l = [cls(x, q) for x in non_mod_l]
++            # Check if any Number was simplified to 1 (which allows simplification)
++            # e.g., Mod(3, 2) = 1, Mod(4, 4) = 0
++            # When the reduced value is 1, we can simplify as:
++            # Mod(3*i, 2) = Mod(1*i, 2) = Mod(i, 2)  (only if i is integer)
++            # Mod(4*i, 4) = Mod(0*i, 4) = 0  (only if i is integer)
++            # This simplification is only valid when the other factors are integers
++            from sympy.core.numbers import Number
++            changed = False
++            for w, n in zip(was, non_mod_l):
++                if isinstance(w, Number) and isinstance(n, Number):
++                    if n == 1:
++                        # Coefficient reduced to 1, check if other factors are integers
++                        other_factors = [x for x in was if x != w]
++                        if all(getattr(x, 'is_integer', False) for x in other_factors):
++                            changed = True
++                            break
++                    elif n == 0:
++                        # Coefficient reduced to 0, check if other factors are integers
++                        other_factors = [x for x in was if x != w]
++                        if all(getattr(x, 'is_integer', False) for x in other_factors):
++                            changed = True
++                            break
++            if changed or mod_l and all(inner.args[1] == q for inner in mod_l):
+                 # finding distributive term
+-                non_mod_l = [cls(x, q) for x in non_mod_l]
+                 mod = []
+                 non_mod = []
+                 for j in non_mod_l:

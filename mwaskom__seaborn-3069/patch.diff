@@ -1,0 +1,109 @@
+diff --git a/seaborn/_core/plot.py b/seaborn/_core/plot.py
+index 4f0290a4..109bb6d7 100644
+--- a/seaborn/_core/plot.py
++++ b/seaborn/_core/plot.py
+@@ -1475,21 +1475,20 @@ class Plotter:
+ 
+                 axes_df = self._filter_subplot_data(df, view)
+ 
+-                with pd.option_context("mode.use_inf_as_null", True):
+-                    if keep_na:
+-                        # The simpler thing to do would be x.dropna().reindex(x.index).
+-                        # But that doesn't work with the way that the subset iteration
+-                        # is written below, which assumes data for grouping vars.
+-                        # Matplotlib (usually?) masks nan data, so this should "work".
+-                        # Downstream code can also drop these rows, at some speed cost.
+-                        present = axes_df.notna().all(axis=1)
+-                        nulled = {}
+-                        for axis in "xy":
+-                            if axis in axes_df:
+-                                nulled[axis] = axes_df[axis].where(present)
+-                        axes_df = axes_df.assign(**nulled)
+-                    else:
+-                        axes_df = axes_df.dropna()
++                if keep_na:
++                    # The simpler thing to do would be x.dropna().reindex(x.index).
++                    # But that doesn't work with the way that the subset iteration
++                    # is written below, which assumes data for grouping vars.
++                    # Matplotlib (usually?) masks nan data, so this should "work".
++                    # Downstream code can also drop these rows, at some speed cost.
++                    present = axes_df.notna().all(axis=1)
++                    nulled = {}
++                    for axis in "xy":
++                        if axis in axes_df:
++                            nulled[axis] = axes_df[axis].where(present)
++                    axes_df = axes_df.assign(**nulled)
++                else:
++                    axes_df = axes_df.dropna()
+ 
+                 subplot_keys = {}
+                 for dim in ["col", "row"]:
+@@ -1627,12 +1626,45 @@ class Plotter:
+ 
+     def _finalize_figure(self, p: Plot) -> None:
+ 
++        from seaborn._core.scales import Nominal
++
+         for sub in self._subplots:
+             ax = sub["ax"]
+             for axis in "xy":
+                 axis_key = sub[axis]
+ 
+-                # Axis limits
++                # Handle Nominal scale adjustments (matching categorical plot behavior)
++                if axis_key in self._scales:
++                    scale = self._scales[axis_key]
++                    if isinstance(scale, Nominal):
++                        # Get the number of categories
++                        # Priority: order > _categories > axis units
++                        order = getattr(scale, "order", None)
++                        n = len(order) if order is not None else 0
++                        if n == 0:
++                            # Try _categories attribute
++                            categories = getattr(scale, "_categories", None)
++                            n = len(categories) if categories is not None else 0
++                        if n == 0:
++                            # Fall back to axis units
++                            axis_obj = getattr(ax, f"{axis}axis")
++                            units = axis_obj.units
++                            if hasattr(units, '_units'):
++                                n = len(units._units)
++                        
++                        if n > 0:
++                            # 1. Set axis limits to +/- 0.5 from first and last tick
++                            ax.set(**{f"{axis}lim": (-0.5, n - 0.5)})
++                            
++                            # 2. Disable grid
++                            axis_obj = getattr(ax, f"{axis}axis")
++                            axis_obj.grid(False)
++                            
++                            # 3. If on y axis, invert it
++                            if axis == "y":
++                                ax.invert_yaxis()
++
++                # Axis limits (user-specified)
+                 if axis_key in p._limits:
+                     convert_units = getattr(ax, f"{axis}axis").convert_units
+                     a, b = p._limits[axis_key]
+diff --git a/seaborn/_core/scales.py b/seaborn/_core/scales.py
+index bbd71ec1..ac32048f 100644
+--- a/seaborn/_core/scales.py
++++ b/seaborn/_core/scales.py
+@@ -143,6 +143,7 @@ class Nominal(Scale):
+ 
+     values: tuple | str | list | dict | None = None
+     order: list | None = None
++    _categories: list | None = None  # Store inferred categories
+ 
+     _priority: ClassVar[int] = 3
+ 
+@@ -160,6 +161,9 @@ class Nominal(Scale):
+         stringify = np.vectorize(format)
+ 
+         units_seed = categorical_order(data, new.order)
++        
++        # Store the categories for later use (e.g., setting axis limits)
++        new._categories = list(units_seed)
+ 
+         # TODO move to Nominal._get_scale?
+         # TODO this needs some more complicated rethinking about how to pass

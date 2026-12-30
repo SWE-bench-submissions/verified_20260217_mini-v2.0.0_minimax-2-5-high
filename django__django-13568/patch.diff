@@ -1,0 +1,44 @@
+diff --git a/django/contrib/auth/checks.py b/django/contrib/auth/checks.py
+index 65fc266f7e..b5532766b4 100644
+--- a/django/contrib/auth/checks.py
++++ b/django/contrib/auth/checks.py
+@@ -4,6 +4,7 @@ from types import MethodType
+ from django.apps import apps
+ from django.conf import settings
+ from django.core import checks
++from django.db.models.constraints import UniqueConstraint
+ 
+ from .management import _get_builtin_permissions
+ 
+@@ -52,7 +53,7 @@ def check_user_model(app_configs=None, **kwargs):
+         )
+ 
+     # Check that the username field is unique
+-    if not cls._meta.get_field(cls.USERNAME_FIELD).unique:
++    if not _check_username_field_is_unique(cls):
+         if (settings.AUTHENTICATION_BACKENDS ==
+                 ['django.contrib.auth.backends.ModelBackend']):
+             errors.append(
+@@ -99,6 +100,22 @@ def check_user_model(app_configs=None, **kwargs):
+     return errors
+ 
+ 
++def _check_username_field_is_unique(cls):
++    """Check if USERNAME_FIELD is unique via field.unique or UniqueConstraint."""
++    field = cls._meta.get_field(cls.USERNAME_FIELD)
++    if field.unique:
++        return True
++    # Check for a UniqueConstraint without a condition that covers this field
++    for constraint in cls._meta.constraints:
++        if (
++            isinstance(constraint, UniqueConstraint) and
++            constraint.fields == (cls.USERNAME_FIELD,) and
++            constraint.condition is None
++        ):
++            return True
++    return False
++
++
+ def check_models_permissions(app_configs=None, **kwargs):
+     if app_configs is None:
+         models = apps.get_models()

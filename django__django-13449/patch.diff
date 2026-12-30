@@ -1,0 +1,74 @@
+diff --git a/django/db/models/expressions.py b/django/db/models/expressions.py
+index 90d90119d0..640ed6d29b 100644
+--- a/django/db/models/expressions.py
++++ b/django/db/models/expressions.py
+@@ -1253,7 +1253,7 @@ class OrderBy(BaseExpression):
+         self.descending = True
+ 
+ 
+-class Window(Expression):
++class Window(SQLiteNumericMixin, Expression):
+     template = '%(expression)s OVER (%(window)s)'
+     # Although the main expression may either be an aggregate or an
+     # expression with an aggregate function, the GROUP BY that will
+@@ -1332,6 +1332,60 @@ class Window(Expression):
+             'window': ''.join(window_sql).strip()
+         }, params
+ 
++
++    def as_sqlite(self, compiler, connection):
++        # For SQLite, the source expression must be compiled using as_sql
++        # to avoid CAST being applied to just the window function. The CAST
++        # should be applied to the entire window expression instead.
++        connection.ops.check_expression_support(self)
++        if not connection.features.supports_over_clause:
++            raise NotSupportedError('This backend does not support window expressions.')
++        if self.partition_by is not None:
++            sql_expr, params = self.source_expression.as_sql(compiler, connection)
++            partition_by_sql, partition_params = self.partition_by.as_sql(
++                compiler=compiler, connection=connection,
++                template='PARTITION BY %(expressions)s',
++            )
++            if isinstance(partition_by_sql, list):
++                partition_by_sql = ''.join(partition_by_sql)
++        else:
++            sql_expr, params = self.source_expression.as_sql(compiler, connection)
++            partition_by_sql, partition_params = '', []
++
++        if self.order_by is not None:
++            order_sql, order_params = self.order_by.as_sql(compiler, connection)
++            if isinstance(order_sql, list):
++                order_sql = ''.join(order_sql)
++        else:
++            order_sql, order_params = '', []
++
++        if self.frame:
++            frame_sql, frame_params = self.frame.as_sql(compiler, connection)
++        else:
++            frame_sql, frame_params = '', []
++
++        window_sql = ''.join([
++            partition_by_sql,
++            ' ORDER BY ' if self.order_by is not None else '',
++            order_sql,
++            ' ' + frame_sql if self.frame else '',
++        ]).strip()
++
++        sql = self.template % {
++            'expression': sql_expr,
++            'window': window_sql,
++        }
++        params = list(params) + list(partition_params) + list(order_params) + list(frame_params)
++        
++        # Apply CAST if output_field is DecimalField (from SQLiteNumericMixin)
++        try:
++            if self.output_field.get_internal_type() == 'DecimalField':
++                sql = 'CAST(%s AS NUMERIC)' % sql
++        except FieldError:
++            pass
++        return sql, params
++
++
+     def __str__(self):
+         return '{} OVER ({}{}{})'.format(
+             str(self.source_expression),
